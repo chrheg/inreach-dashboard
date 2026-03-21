@@ -117,10 +117,11 @@ import Layout from "../layouts/Layout.astro";
         maxZoom: 18,
       }),
     };
-    baseLayers["OpenTopoMap"].addTo(map);
+    baseLayers["OpenStreetMap"].addTo(map);
     L.control.layers(baseLayers, null, { position: "topleft" }).addTo(map);
     var trackLayers = L.layerGroup().addTo(map);
     var refreshTimer = null;
+    var MOVING = 0.5;
 
     /* ── Helpers ── */
     function fmt(iso) { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
@@ -186,6 +187,7 @@ import Layout from "../layouts/Layout.astro";
         var res = await fetch("/api/track/" + shareId + "?d1=" + d1.toISOString() + "&d2=" + d2.toISOString());
         var data = await res.json();
         if (data.error) { setStatus("unknown", "Error: " + data.error); return; }
+        if (data.movingThreshold) MOVING = data.movingThreshold;
         renderStatus(data);
         renderMap(data);
         renderElevation(data);
@@ -228,13 +230,13 @@ import Layout from "../layouts/Layout.astro";
       trackLayers.clearLayers();
       if (!data.points.length) return;
       for (var i = 0; i < data.points.length - 1; i++) {
-        var p1 = data.points[i], p2 = data.points[i + 1], mv = p1.velocity > 0.5;
+        var p1 = data.points[i], p2 = data.points[i + 1], mv = p1.velocity > MOVING;
         L.polyline([[p1.lat, p1.lng], [p2.lat, p2.lng]], {
           color: mv ? "#2dd4bf" : "#fb923c", weight: mv ? 3 : 2, opacity: mv ? 0.9 : 0.5
         }).addTo(trackLayers);
       }
       for (var j = 0; j < data.points.length; j++) {
-        var pt = data.points[j], pmv = pt.velocity > 0.5;
+        var pt = data.points[j], pmv = pt.velocity > MOVING;
         L.circleMarker([pt.lat, pt.lng], {
           radius: 3, fillColor: pmv ? "#2dd4bf" : "#fb923c", color: "#0c1222", weight: 1, fillOpacity: 0.8
         }).bindPopup(
@@ -344,7 +346,7 @@ import Layout from "../layouts/Layout.astro";
       // Line
       for (var j = 0; j < pts.length - 1; j++) {
         ctx.beginPath(); ctx.moveTo(x(j), y(elevs[j])); ctx.lineTo(x(j + 1), y(elevs[j + 1]));
-        ctx.strokeStyle = pts[j].velocity > 0.5 ? "#2dd4bf" : "#fb923c"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = pts[j].velocity > MOVING ? "#2dd4bf" : "#fb923c"; ctx.lineWidth = 2; ctx.stroke();
       }
 
       // Label
@@ -385,7 +387,7 @@ import Layout from "../layouts/Layout.astro";
       // Line
       for (var j = 0; j < pts.length - 1; j++) {
         ctx.beginPath(); ctx.moveTo(x(j), y(speeds[j])); ctx.lineTo(x(j + 1), y(speeds[j + 1]));
-        ctx.strokeStyle = pts[j].velocity > 0.5 ? "#3b82f6" : "#fbbf24"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = pts[j].velocity > MOVING ? "#3b82f6" : "#fbbf24"; ctx.lineWidth = 2; ctx.stroke();
       }
 
       // Label

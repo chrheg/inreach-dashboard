@@ -193,6 +193,7 @@ export const GET: APIRoute = async ({ params, url }) => {
       pointCount: points.length,
       latest,
       first,
+      movingThreshold: MOVING_THRESHOLD,
       currentlyMoving: latest ? latest.velocity > MOVING_THRESHOLD : null,
       weather,
       location,
@@ -223,8 +224,9 @@ export const GET: APIRoute = async ({ params, url }) => {
       points,
       segments,
     });
-  } catch (err: any) {
-    return json({ error: err.message }, 500);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    return json({ error: message }, 500);
   }
 };
 
@@ -259,7 +261,7 @@ async function fetchWeather(lat: number, lng: number) {
 async function fetchLocation(lat: number, lng: number) {
   const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=12&addressdetails=1`;
   const res = await fetch(url, {
-    headers: { "User-Agent": "GarminExplorerAdvancedStats/1.0" },
+    headers: { "User-Agent": "InReachLiveStats/1.0" },
   });
   if (!res.ok) return null;
   const data = await res.json();
