@@ -1,0 +1,595 @@
+---
+import Layout from "../layouts/Layout.astro";
+---
+
+<Layout title="InReach Live Stats">
+  <!-- Header -->
+  <header class="flex items-center gap-4 flex-wrap px-6 py-3 bg-slate-800/80 border-b border-slate-700/50 backdrop-blur-sm sticky top-0 z-[1000]">
+    <div class="flex items-center gap-2">
+      <svg class="w-6 h-6 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+        <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+      </svg>
+      <h1 class="text-lg font-semibold tracking-tight">InReach Live Stats</h1>
+    </div>
+    <div class="flex items-center gap-3 ml-auto flex-wrap">
+      <div class="flex items-center gap-2">
+        <label class="text-xs text-slate-400">Share ID</label>
+        <input type="text" id="shareId" placeholder="Enter ID"
+          class="bg-slate-900/80 border border-slate-600/50 text-slate-200 px-3 py-1.5 rounded-lg text-sm w-28 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500/40 transition" />
+      </div>
+      <div class="flex items-center gap-2">
+        <label class="text-xs text-slate-400">Days</label>
+        <input type="number" id="daysBack" value="1" min="1" max="365"
+          class="bg-slate-900/80 border border-slate-600/50 text-slate-200 px-3 py-1.5 rounded-lg text-sm w-16 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500/40 transition" />
+      </div>
+      <button id="loadBtn"
+        class="bg-emerald-500 hover:bg-emerald-400 text-slate-900 px-4 py-1.5 rounded-lg text-sm font-semibold cursor-pointer transition-colors">
+        Load
+      </button>
+      <div class="flex items-center gap-1.5 text-xs text-slate-500">
+        <input type="checkbox" id="autoRefresh" checked class="accent-emerald-500 rounded" />
+        <label for="autoRefresh">Auto-refresh</label>
+      </div>
+    </div>
+  </header>
+
+  <!-- Status Banner -->
+  <div id="statusBanner" class="px-6 py-4 flex items-center gap-3 bg-slate-800/50 border-b border-slate-700/30">
+    <span id="statusDot" class="w-3 h-3 rounded-full bg-slate-600 shrink-0"></span>
+    <span id="statusText" class="text-base font-medium text-slate-400">Enter a Share ID to begin tracking</span>
+    <span id="statusDetail" class="ml-auto text-xs text-slate-500"></span>
+  </div>
+
+  <!-- Main -->
+  <div class="grid grid-cols-1 lg:grid-cols-[1fr_420px]" style="height: calc(100vh - 105px);">
+    <div class="flex flex-col h-full">
+      <div id="map" class="w-full flex-1 min-h-[300px]"></div>
+      <!-- Elevation chart -->
+      <div id="elevationChart" class="w-full h-36 bg-slate-800 border-t border-slate-700/50 relative cursor-crosshair">
+        <canvas id="elevCanvas" class="w-full h-full"></canvas>
+        <div id="elevTooltip" class="absolute hidden bg-slate-900/90 text-xs text-slate-200 px-2 py-1 rounded pointer-events-none border border-slate-700/50 z-10"></div>
+      </div>
+      <!-- Speed chart -->
+      <div id="speedChart" class="w-full h-28 bg-slate-800 border-t border-slate-700/50 relative cursor-crosshair">
+        <canvas id="speedCanvas" class="w-full h-full"></canvas>
+        <div id="speedTooltip" class="absolute hidden bg-slate-900/90 text-xs text-slate-200 px-2 py-1 rounded pointer-events-none border border-slate-700/50 z-10"></div>
+      </div>
+    </div>
+
+    <div id="sidebar" class="bg-slate-900 border-l border-slate-700/50 overflow-y-auto">
+      <div class="flex flex-col items-center justify-center h-full text-slate-500 text-sm px-8 text-center gap-4">
+        <svg class="w-12 h-12 text-slate-700" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+        <div>
+          <p class="font-medium text-slate-400 mb-2">Enter a Garmin Share ID to get started</p>
+          <div class="text-xs text-slate-600 text-left space-y-2">
+            <p class="font-semibold text-slate-500">How to find your Share ID:</p>
+            <ol class="list-decimal list-inside space-y-1">
+              <li>Open your Garmin MapShare or Explore tracking link</li>
+              <li>Look at the URL — it will look like:<br>
+                <code class="text-emerald-400/60 bg-slate-800 px-1 rounded">share.explore.garmin.com/<strong>XXXXX</strong></code></li>
+              <li>The code at the end of the URL is your Share ID</li>
+            </ol>
+            <p class="mt-2 text-slate-600">You can also bookmark this page with <code class="text-emerald-400/60 bg-slate-800 px-1 rounded">?id=XXXXX</code> in the URL to auto-load.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script is:inline>
+    /* ── Map setup ── */
+    var map = L.map("map", { zoomControl: false }).setView([30, 0], 2);
+    L.control.zoom({ position: "topright" }).addTo(map);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      maxZoom: 19,
+    }).addTo(map);
+    var trackLayers = L.layerGroup().addTo(map);
+    var refreshTimer = null;
+
+    /* ── Helpers ── */
+    function fmt(iso) { return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+    function fmtDate(iso) { return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" }); }
+    function fmtDur(a, b) {
+      var m = Math.round((new Date(b) - new Date(a)) / 60000);
+      if (m < 60) return m + "m";
+      var h = Math.floor(m / 60); return h + "h " + (m % 60) + "m";
+    }
+    function fmtMs(ms) {
+      var m = Math.round(ms / 60000);
+      if (m < 60) return m + "m";
+      var h = Math.floor(m / 60); return h + "h " + (m % 60) + "m";
+    }
+    function fmtPace(minPerKm) {
+      if (!minPerKm || !isFinite(minPerKm)) return "–";
+      var m = Math.floor(minPerKm);
+      var s = Math.round((minPerKm - m) * 60);
+      return m + ":" + (s < 10 ? "0" : "") + s + "/km";
+    }
+    function ago(iso) {
+      var m = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+      if (m < 1) return "just now";
+      if (m < 60) return m + "m ago";
+      var h = Math.floor(m / 60);
+      if (h < 24) return h + "h " + (m % 60) + "m ago";
+      return Math.floor(h / 24) + "d ago";
+    }
+    function courseName(deg) {
+      var dirs = ["N","NE","E","SE","S","SW","W","NW"];
+      return dirs[Math.round(deg / 45) % 8];
+    }
+    function weatherIcon(code) {
+      if (code === 0) return "☀️";
+      if (code <= 3) return "⛅";
+      if (code <= 48) return "🌫️";
+      if (code <= 55) return "🌦️";
+      if (code <= 67) return "🌧️";
+      if (code <= 77) return "🌨️";
+      if (code <= 82) return "🌧️";
+      if (code <= 86) return "🌨️";
+      return "⛈️";
+    }
+
+    /* ── Load ── */
+    async function loadTrack() {
+      var shareId = document.getElementById("shareId").value.trim();
+      if (!shareId) return;
+      var days = parseInt(document.getElementById("daysBack").value) || 1;
+      var d2 = new Date(), d1 = new Date(d2 - days * 86400000);
+      try {
+        var res = await fetch("/api/track/" + shareId + "?d1=" + d1.toISOString() + "&d2=" + d2.toISOString());
+        var data = await res.json();
+        if (data.error) { setStatus("unknown", "Error: " + data.error); return; }
+        renderStatus(data);
+        renderMap(data);
+        renderElevation(data);
+        renderSpeed(data);
+        renderSidebar(data);
+        setupAutoRefresh();
+      } catch (e) { setStatus("unknown", "Error: " + e.message); }
+    }
+
+    /* ── Status banner ── */
+    function setStatus(state, text, detail) {
+      var b = document.getElementById("statusBanner");
+      var d = document.getElementById("statusDot");
+      b.className = "px-6 py-4 flex items-center gap-3 border-b border-slate-700/30";
+      d.className = "w-3 h-3 rounded-full shrink-0";
+      d.style.boxShadow = "none";
+      if (state === "moving") {
+        b.classList.add("bg-emerald-950/80"); d.classList.add("bg-emerald-400"); d.style.boxShadow = "0 0 12px #34d399, 0 0 4px #34d399";
+      } else if (state === "stopped") {
+        b.classList.add("bg-amber-950/50"); d.classList.add("bg-amber-400"); d.style.boxShadow = "0 0 12px #fbbf24, 0 0 4px #fbbf24";
+      } else {
+        b.classList.add("bg-slate-800/50"); d.classList.add("bg-slate-600");
+      }
+      document.getElementById("statusText").textContent = text;
+      document.getElementById("statusDetail").textContent = detail || "";
+    }
+
+    function renderStatus(data) {
+      if (!data.latest) { setStatus("unknown", "No tracking points found"); return; }
+      var mv = data.currentlyMoving, name = data.name || "Unknown";
+      setStatus(
+        mv ? "moving" : "stopped",
+        mv ? name + " is moving at " + data.latest.velocity.toFixed(1) + " km/h" : name + " is stopped",
+        "Updated " + ago(data.latest.timestamp) + " · " + data.pointCount + " points"
+      );
+    }
+
+    /* ── Map ── */
+    function renderMap(data) {
+      trackLayers.clearLayers();
+      if (!data.points.length) return;
+      for (var i = 0; i < data.points.length - 1; i++) {
+        var p1 = data.points[i], p2 = data.points[i + 1], mv = p1.velocity > 0.5;
+        L.polyline([[p1.lat, p1.lng], [p2.lat, p2.lng]], {
+          color: mv ? "#34d399" : "#fbbf24", weight: mv ? 3 : 2, opacity: mv ? 0.9 : 0.5
+        }).addTo(trackLayers);
+      }
+      for (var j = 0; j < data.points.length; j++) {
+        var pt = data.points[j], pmv = pt.velocity > 0.5;
+        L.circleMarker([pt.lat, pt.lng], {
+          radius: 3, fillColor: pmv ? "#34d399" : "#fbbf24", color: "#0f172a", weight: 1, fillOpacity: 0.8
+        }).bindPopup(
+          '<div style="font-size:13px;line-height:1.6"><b>' + fmtDate(pt.timestamp) + " " + fmt(pt.timestamp) + "</b><br>" +
+          (pt.event ? '<span style="color:#94a3b8">' + pt.event + "</span><br>" : "") +
+          "Speed: " + pt.velocity.toFixed(1) + " km/h" + (pt.course ? " " + courseName(pt.course) : "") + "<br>" +
+          "Elevation: " + pt.elevation.toFixed(0) + " m<br>" +
+          "Distance: " + (pt.distance || 0).toFixed(1) + " km<br>" +
+          "Grade: " + (pt.grade || 0) + "%</div>"
+        ).addTo(trackLayers);
+      }
+      var lt = data.latest;
+      if (lt) {
+        var pulseIcon = L.divIcon({
+          className: "",
+          html: '<div style="position:relative;width:24px;height:24px">' +
+            '<div style="position:absolute;inset:0;border-radius:50%;background:' + (data.currentlyMoving ? "#34d399" : "#fbbf24") + ';opacity:.3;animation:pulse 2s ease-in-out infinite"></div>' +
+            '<div style="position:absolute;inset:6px;border-radius:50%;background:' + (data.currentlyMoving ? "#34d399" : "#fbbf24") + ';border:2px solid #0f172a"></div></div>' +
+            '<style>@keyframes pulse{0%,100%{transform:scale(1);opacity:.3}50%{transform:scale(1.8);opacity:0}}</style>',
+          iconSize: [24, 24], iconAnchor: [12, 12]
+        });
+        L.marker([lt.lat, lt.lng], { icon: pulseIcon, zIndexOffset: 1000 }).bindPopup(
+          '<div style="font-size:13px;line-height:1.6"><b>Latest Position</b><br>' +
+          fmtDate(lt.timestamp) + " " + fmt(lt.timestamp) + "<br>Speed: " + lt.velocity.toFixed(1) + " km/h<br>Elevation: " + lt.elevation.toFixed(0) + " m</div>"
+        ).addTo(trackLayers);
+      }
+      map.fitBounds(data.points.map(function(p) { return [p.lat, p.lng]; }), { padding: [40, 40] });
+    }
+
+    /* ── Chart helpers ── */
+    function setupCanvas(canvasId, containerId) {
+      var canvas = document.getElementById(canvasId);
+      var container = document.getElementById(containerId);
+      var dpr = window.devicePixelRatio || 1;
+      var w = container.clientWidth, h = container.clientHeight;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      canvas.style.width = w + "px"; canvas.style.height = h + "px";
+      var ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      return { ctx: ctx, w: w, h: h };
+    }
+
+    function findIdxByDistance(pts, mx, rect, padLeft, padRight) {
+      var cw = rect.width - padLeft - padRight;
+      var ratio = Math.max(0, Math.min(1, (mx - padLeft) / cw));
+      var totalDist = pts[pts.length - 1].distance || 1;
+      var target = ratio * totalDist;
+      var lo = 0, hi = pts.length - 1;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if ((pts[mid].distance || 0) < target) lo = mid + 1; else hi = mid; }
+      if (lo > 0 && Math.abs((pts[lo-1].distance||0) - target) < Math.abs((pts[lo].distance||0) - target)) lo--;
+      return lo;
+    }
+
+    function drawChartGrid(ctx, w, h, padTop, padBot, padLeft, padRight, minVal, maxVal, unit, steps) {
+      var ch = h - padTop - padBot;
+      var range = maxVal - minVal || 1;
+      ctx.fillStyle = "#1e293b"; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#334155"; ctx.lineWidth = 0.5;
+      for (var g = 0; g <= steps; g++) {
+        var gy = padTop + (g / steps) * ch;
+        ctx.beginPath(); ctx.moveTo(padLeft, gy); ctx.lineTo(w - padRight, gy); ctx.stroke();
+        ctx.fillStyle = "#64748b"; ctx.font = "10px sans-serif"; ctx.textAlign = "right";
+        ctx.fillText(Math.round(maxVal - (g / steps) * range) + unit, padLeft - 4, gy + 3);
+      }
+    }
+
+    function drawDistanceLabels(ctx, pts, w, h, padLeft, padRight) {
+      var totalDist = pts[pts.length - 1].distance || 1;
+      var cw = w - padLeft - padRight;
+      ctx.fillStyle = "#64748b"; ctx.font = "10px sans-serif"; ctx.textAlign = "center";
+      var steps = Math.min(8, Math.max(2, Math.floor(totalDist / 5)));
+      for (var k = 0; k <= steps; k++) {
+        var km = (k / steps) * totalDist;
+        ctx.fillText(km.toFixed(1) + " km", padLeft + (km / totalDist) * cw, h - 4);
+      }
+    }
+
+    /* ── Elevation Chart ── */
+    var elevPoints = [];
+    function renderElevation(data) {
+      elevPoints = data.points;
+      var c = setupCanvas("elevCanvas", "elevationChart");
+      var ctx = c.ctx, w = c.w, h = c.h;
+      var pts = data.points;
+      if (pts.length < 2) return;
+
+      var elevs = pts.map(function(p) { return p.elevation; });
+      var minE = Math.min.apply(null, elevs), maxE = Math.max.apply(null, elevs);
+      var range = maxE - minE || 1;
+      var padTop = 20, padBot = 18, padLeft = 40, padRight = 8;
+      var cw = w - padLeft - padRight, ch = h - padTop - padBot;
+      var totalDist = pts[pts.length - 1].distance || 1;
+
+      function x(i) { return padLeft + ((pts[i].distance || 0) / totalDist) * cw; }
+      function y(e) { return padTop + ch - ((e - minE) / range) * ch; }
+
+      drawChartGrid(ctx, w, h, padTop, padBot, padLeft, padRight, minE, maxE, "m", 4);
+
+      // Fill
+      var grad = ctx.createLinearGradient(0, padTop, 0, padTop + ch);
+      grad.addColorStop(0, "rgba(52, 211, 153, 0.3)"); grad.addColorStop(1, "rgba(52, 211, 153, 0.02)");
+      ctx.beginPath(); ctx.moveTo(x(0), y(elevs[0]));
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(x(i), y(elevs[i]));
+      ctx.lineTo(x(pts.length - 1), padTop + ch); ctx.lineTo(x(0), padTop + ch);
+      ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+
+      // Line
+      for (var j = 0; j < pts.length - 1; j++) {
+        ctx.beginPath(); ctx.moveTo(x(j), y(elevs[j])); ctx.lineTo(x(j + 1), y(elevs[j + 1]));
+        ctx.strokeStyle = pts[j].velocity > 0.5 ? "#34d399" : "#fbbf24"; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      // Label
+      ctx.fillStyle = "#475569"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("ELEVATION", padLeft + 4, padTop - 6);
+
+      drawDistanceLabels(ctx, pts, w, h, padLeft, padRight);
+    }
+
+    /* ── Speed Chart ── */
+    var speedPoints = [];
+    function renderSpeed(data) {
+      speedPoints = data.points;
+      var c = setupCanvas("speedCanvas", "speedChart");
+      var ctx = c.ctx, w = c.w, h = c.h;
+      var pts = data.points;
+      if (pts.length < 2) return;
+
+      var speeds = pts.map(function(p) { return p.velocity; });
+      var maxS = Math.max.apply(null, speeds) || 1;
+      var padTop = 20, padBot = 18, padLeft = 40, padRight = 8;
+      var cw = w - padLeft - padRight, ch = h - padTop - padBot;
+      var totalDist = pts[pts.length - 1].distance || 1;
+
+      function x(i) { return padLeft + ((pts[i].distance || 0) / totalDist) * cw; }
+      function y(v) { return padTop + ch - (v / maxS) * ch; }
+
+      drawChartGrid(ctx, w, h, padTop, padBot, padLeft, padRight, 0, maxS, "", 3);
+
+      // Fill
+      var grad = ctx.createLinearGradient(0, padTop, 0, padTop + ch);
+      grad.addColorStop(0, "rgba(59, 130, 246, 0.3)"); grad.addColorStop(1, "rgba(59, 130, 246, 0.02)");
+      ctx.beginPath(); ctx.moveTo(x(0), y(speeds[0]));
+      for (var i = 1; i < pts.length; i++) ctx.lineTo(x(i), y(speeds[i]));
+      ctx.lineTo(x(pts.length - 1), padTop + ch); ctx.lineTo(x(0), padTop + ch);
+      ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+
+      // Line
+      for (var j = 0; j < pts.length - 1; j++) {
+        ctx.beginPath(); ctx.moveTo(x(j), y(speeds[j])); ctx.lineTo(x(j + 1), y(speeds[j + 1]));
+        ctx.strokeStyle = pts[j].velocity > 0.5 ? "#3b82f6" : "#fbbf24"; ctx.lineWidth = 2; ctx.stroke();
+      }
+
+      // Label
+      ctx.fillStyle = "#475569"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
+      ctx.fillText("SPEED (km/h)", padLeft + 4, padTop - 6);
+
+      drawDistanceLabels(ctx, pts, w, h, padLeft, padRight);
+    }
+
+    /* ── Chart tooltips ── */
+    function setupChartTooltip(chartId, tipId, pointsGetter, labelFn) {
+      var chart = document.getElementById(chartId);
+      var tip = document.getElementById(tipId);
+      var marker = null;
+      chart.addEventListener("mousemove", function(e) {
+        var pts = pointsGetter();
+        if (!pts.length) return;
+        var rect = chart.getBoundingClientRect();
+        var mx = e.clientX - rect.left;
+        var idx = findIdxByDistance(pts, mx, rect, 40, 8);
+        var pt = pts[idx];
+        tip.classList.remove("hidden");
+        tip.innerHTML = labelFn(pt);
+        tip.style.left = Math.min(mx + 12, rect.width - 150) + "px";
+        tip.style.top = "6px";
+        if (marker) map.removeLayer(marker);
+        marker = L.circleMarker([pt.lat, pt.lng], { radius: 7, fillColor: "#fff", color: "#0f172a", weight: 2, fillOpacity: 0.9 }).addTo(map);
+      });
+      chart.addEventListener("mouseleave", function() {
+        tip.classList.add("hidden");
+        if (marker) { map.removeLayer(marker); marker = null; }
+      });
+      chart.addEventListener("click", function(e) {
+        var pts = pointsGetter();
+        if (!pts.length) return;
+        var rect = chart.getBoundingClientRect();
+        var idx = findIdxByDistance(pts, e.clientX - rect.left, rect, 40, 8);
+        map.flyTo([pts[idx].lat, pts[idx].lng], 14);
+      });
+    }
+
+    setupChartTooltip("elevationChart", "elevTooltip",
+      function() { return elevPoints; },
+      function(pt) { return "<b>" + fmt(pt.timestamp) + "</b> · " + (pt.distance||0).toFixed(1) + " km<br>" + pt.elevation.toFixed(0) + " m · " + (pt.grade||0) + "% grade · " + pt.velocity.toFixed(1) + " km/h"; }
+    );
+    setupChartTooltip("speedChart", "speedTooltip",
+      function() { return speedPoints; },
+      function(pt) { return "<b>" + fmt(pt.timestamp) + "</b> · " + (pt.distance||0).toFixed(1) + " km<br>" + pt.velocity.toFixed(1) + " km/h · " + pt.elevation.toFixed(0) + " m · " + (pt.grade||0) + "% grade"; }
+    );
+
+    // Resize handler
+    var _lastData = null;
+    var _origElev = renderElevation, _origSpeed = renderSpeed;
+    renderElevation = function(d) { _lastData = d; _origElev(d); };
+    renderSpeed = function(d) { _lastData = d; _origSpeed(d); };
+    window.addEventListener("resize", function() { if (_lastData) { _origElev(_lastData); _origSpeed(_lastData); } });
+
+    /* ── Sidebar ── */
+    function renderSidebar(data) {
+      var sb = document.getElementById("sidebar");
+      if (!data.latest) {
+        sb.innerHTML = '<div class="flex items-center justify-center h-full text-slate-600 text-sm">No tracking data</div>';
+        return;
+      }
+
+      var s = data.stats;
+      var html = "";
+
+      // ── Person + Device ──
+      html += '<div class="px-4 pt-4 pb-3 border-b border-slate-800">';
+      html += '<div class="flex items-center gap-3 mb-1">';
+      html += '<div class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center text-emerald-400 shrink-0">';
+      html += '<svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>';
+      html += "</div><div>";
+      html += '<div class="text-sm font-semibold text-slate-200">' + (data.name || "Unknown") + "</div>";
+      html += '<div class="text-xs text-slate-500">' + (data.deviceType || "Unknown device") + "</div>";
+      html += "</div></div>";
+      // Location
+      if (data.location && data.location.short) {
+        html += '<div class="text-xs text-slate-400 mt-1 flex items-center gap-1">';
+        html += '<svg class="w-3 h-3 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" /></svg>';
+        html += data.location.short + "</div>";
+      }
+      html += "</div>";
+
+      // ── Weather ──
+      if (data.weather) {
+        var w = data.weather;
+        html += '<div class="px-4 py-3 border-b border-slate-800">';
+        html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-2">Weather at Position</div>';
+        html += '<div class="flex items-center gap-3 mb-2">';
+        html += '<span class="text-3xl">' + weatherIcon(w.weatherCode) + "</span>";
+        html += '<div>';
+        html += '<div class="text-xl font-bold text-slate-200">' + w.temperature + '°C</div>';
+        html += '<div class="text-xs text-slate-400">' + w.weatherDescription + "</div>";
+        html += "</div></div>";
+        html += '<div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">';
+        html += miniRow("Feels like", w.apparentTemperature + "°C");
+        html += miniRow("Humidity", w.humidity + "%");
+        html += miniRow("Wind", w.windSpeed + " km/h " + courseName(w.windDirection));
+        html += "</div></div>";
+      }
+
+      // ── Sunrise/Sunset ──
+      if (data.sun) {
+        html += '<div class="px-4 py-3 border-b border-slate-800">';
+        html += '<div class="flex items-center gap-4 text-xs">';
+        if (data.sun.sunrise) html += '<span class="text-amber-400">☀ Sunrise ' + fmt(data.sun.sunrise) + "</span>";
+        if (data.sun.sunset) html += '<span class="text-indigo-400">☽ Sunset ' + fmt(data.sun.sunset) + "</span>";
+        html += "</div></div>";
+      }
+
+      // ── Summary Stats ──
+      html += '<div class="px-4 py-3 border-b border-slate-800">';
+      html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-2">Summary</div>';
+      html += '<div class="grid grid-cols-3 gap-2">';
+      html += statCard("Distance", s.totalDistance.toFixed(1) + " km", "📏");
+      html += statCard("Straight", s.straightLineDistance.toFixed(1) + " km", "📐");
+      html += statCard("Elapsed", fmtMs(s.elapsedTime), "⏳");
+      html += statCard("Max Speed", s.maxVelocity.toFixed(1) + " km/h", "⚡");
+      html += statCard("Avg Speed", s.avgMovingVelocity.toFixed(1) + " km/h", "🏃");
+      html += statCard("Pace", fmtPace(s.pace), "👟");
+      html += statCard("Moving", fmtMs(s.movingTime), "▶");
+      html += statCard("Stopped", fmtMs(s.stoppedTime), "⏸");
+      html += statCard("Breaks", s.breakCount.toString(), "☕");
+      html += statCard("Avg Break", fmtMs(s.avgBreakTime), "⏱");
+      html += statCard("Elev Gain", s.elevationGain + " m", "📈");
+      html += statCard("Elev Loss", s.elevationLoss + " m", "📉");
+      html += statCard("Max Elev", s.maxElevation.toFixed(0) + " m", "⛰");
+      html += statCard("Min Elev", s.minElevation.toFixed(0) + " m", "🏔");
+      html += statCard("Max Grade", s.maxGrade + "%", "⬆");
+      html += statCard("Min Grade", s.minGrade + "%", "⬇");
+      html += statCard("Avg Grade", s.avgGrade + "%", "↗");
+      html += statCard("Points", data.pointCount.toString(), "📍");
+      html += "</div></div>";
+
+      // ── Longest Segments ──
+      html += '<div class="px-4 py-3 border-b border-slate-800">';
+      html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-2">Records</div>';
+      if (s.longestMoving) {
+        html += '<div class="bg-emerald-950/40 border-l-2 border-l-emerald-400 rounded-lg p-2 mb-2 text-xs">';
+        html += '<div class="font-semibold text-emerald-300 mb-0.5">Longest Moving Stretch</div>';
+        html += '<span class="text-slate-400">' + fmtMs(s.longestMoving.duration) + " · " + s.longestMoving.distance.toFixed(1) + " km</span>";
+        html += '<br><span class="text-slate-500">' + fmt(s.longestMoving.startTime) + " – " + fmt(s.longestMoving.endTime) + "</span>";
+        html += "</div>";
+      }
+      if (s.longestBreak) {
+        html += '<div class="bg-amber-950/30 border-l-2 border-l-amber-400 rounded-lg p-2 text-xs">';
+        html += '<div class="font-semibold text-amber-300 mb-0.5">Longest Break</div>';
+        html += '<span class="text-slate-400">' + fmtMs(s.longestBreak.duration) + "</span>";
+        html += '<br><span class="text-slate-500">' + fmt(s.longestBreak.startTime) + " – " + fmt(s.longestBreak.endTime) + "</span>";
+        html += "</div>";
+      }
+      html += "</div>";
+
+      // ── Compass ──
+      if (data.latest.course) {
+        var deg = data.latest.course;
+        html += '<div class="px-4 py-3 border-b border-slate-800">';
+        html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-2">Heading</div>';
+        html += '<div class="flex items-center gap-4">';
+        html += '<div class="relative w-16 h-16">';
+        html += '<svg viewBox="0 0 64 64" class="w-16 h-16">';
+        html += '<circle cx="32" cy="32" r="30" fill="none" stroke="#334155" stroke-width="1"/>';
+        html += '<text x="32" y="10" text-anchor="middle" fill="#94a3b8" font-size="8">N</text>';
+        html += '<text x="56" y="34" text-anchor="middle" fill="#64748b" font-size="7">E</text>';
+        html += '<text x="32" y="60" text-anchor="middle" fill="#64748b" font-size="7">S</text>';
+        html += '<text x="8" y="34" text-anchor="middle" fill="#64748b" font-size="7">W</text>';
+        // Arrow
+        var rad = deg * Math.PI / 180;
+        var ax = 32 + 20 * Math.sin(rad), ay = 32 - 20 * Math.cos(rad);
+        html += '<line x1="32" y1="32" x2="' + ax + '" y2="' + ay + '" stroke="#34d399" stroke-width="2.5" stroke-linecap="round"/>';
+        html += '<circle cx="32" cy="32" r="3" fill="#34d399"/>';
+        html += "</svg></div>";
+        html += '<div class="text-sm"><span class="text-xl font-bold text-slate-200">' + deg.toFixed(0) + '°</span>';
+        html += '<span class="text-slate-400 ml-1">' + courseName(deg) + "</span></div>";
+        html += "</div></div>";
+      }
+
+      // ── Last Known Position ──
+      html += '<div class="px-4 py-3 border-b border-slate-800">';
+      html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-2">Last Known Position</div>';
+      html += '<div class="bg-slate-800/50 rounded-lg p-3 text-xs space-y-1.5">';
+      html += row("Time", fmtDate(data.latest.timestamp) + " " + fmt(data.latest.timestamp));
+      html += row("Updated", ago(data.latest.timestamp));
+      html += row("Speed", data.latest.velocity.toFixed(1) + " km/h" + (data.latest.course ? " " + courseName(data.latest.course) : ""));
+      html += row("Elevation", data.latest.elevation.toFixed(0) + " m");
+      html += row("Distance", (data.latest.distance || 0).toFixed(1) + " km from start");
+      html += row("Coordinates", data.latest.lat.toFixed(5) + ", " + data.latest.lng.toFixed(5));
+      if (data.latest.event) html += row("Event", data.latest.event);
+      if (data.first && data.latest) {
+        var sl = data.stats.straightLineDistance;
+        html += row("From start", sl.toFixed(1) + " km straight line");
+      }
+      html += "</div></div>";
+
+      // ── Timeline ──
+      html += '<div class="px-4 py-3">';
+      html += '<div class="text-[10px] font-semibold text-slate-500 uppercase tracking-widest mb-2">Activity Timeline</div>';
+      var segs = data.segments.slice().reverse();
+      for (var i = 0; i < segs.length; i++) {
+        var seg = segs[i], mv = seg.moving;
+        var dur = fmtDur(seg.startTime, seg.endTime);
+        var dist = ((seg.endDistance || 0) - (seg.startDistance || 0)).toFixed(1);
+        var bc = mv ? "border-l-emerald-400" : "border-l-amber-400";
+        var bg = mv ? "bg-emerald-950/40" : "bg-amber-950/30";
+        html += '<div class="p-2.5 rounded-lg mb-1.5 text-xs cursor-pointer border-l-2 ' + bc + " " + bg + ' hover:brightness-125 transition" ';
+        html += 'onclick="map.flyTo([' + seg.startLat + "," + seg.startLng + '], 14)">';
+        html += '<div class="flex justify-between items-center">';
+        html += '<span class="font-semibold ' + (mv ? "text-emerald-300" : "text-amber-300") + '">' + (mv ? "Moving" : "Stopped") + "</span>";
+        html += '<span class="text-slate-500 font-mono text-[11px]">' + dur + "</span></div>";
+        html += '<div class="text-slate-500 mt-0.5">' + fmtDate(seg.startTime) + " · " + fmt(seg.startTime) + " – " + fmt(seg.endTime) + "</div>";
+        if (mv) {
+          html += '<div class="text-slate-600 mt-0.5">' + dist + " km · avg " + seg.avgVelocity.toFixed(1) + " · max " + seg.maxVelocity.toFixed(1) + " km/h</div>";
+        }
+        html += "</div>";
+      }
+      html += "</div>";
+      sb.innerHTML = html;
+    }
+
+    function statCard(label, value, icon) {
+      return '<div class="bg-slate-800/50 rounded-lg p-2 text-center">' +
+        '<div class="text-[11px] mb-0.5">' + icon + "</div>" +
+        '<div class="text-sm font-semibold text-slate-200">' + value + "</div>" +
+        '<div class="text-[10px] text-slate-500">' + label + "</div></div>";
+    }
+    function row(label, value) {
+      return '<div class="flex justify-between gap-4"><span class="text-slate-500">' + label + '</span><span class="text-slate-300 font-medium text-right">' + value + "</span></div>";
+    }
+    function miniRow(label, value) {
+      return '<div class="flex justify-between"><span class="text-slate-500">' + label + '</span><span class="text-slate-300">' + value + "</span></div>";
+    }
+
+    function setupAutoRefresh() {
+      if (refreshTimer) clearInterval(refreshTimer);
+      refreshTimer = setInterval(function() {
+        if (document.getElementById("autoRefresh").checked) loadTrack();
+      }, 120000);
+    }
+
+    document.getElementById("shareId").addEventListener("keydown", function(e) { if (e.key === "Enter") loadTrack(); });
+    document.getElementById("daysBack").addEventListener("keydown", function(e) { if (e.key === "Enter") loadTrack(); });
+    document.getElementById("loadBtn").addEventListener("click", loadTrack);
+
+    var urlId = new URLSearchParams(window.location.search).get("id");
+    if (urlId) { document.getElementById("shareId").value = urlId; loadTrack(); }
+  </script>
+</Layout>
