@@ -1,4 +1,6 @@
 ---
+import "../styles/global.css";
+
 interface Props {
   title: string;
 }
@@ -12,12 +14,15 @@ const { title } = Astro.props;
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <style>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style is:inline>
       .leaflet-container img { max-width: none !important; max-height: none !important; }
       .leaflet-tile-pane { filter: none !important; }
     </style>
   </head>
-  <body class="bg-slate-900 text-slate-200 font-sans">
+  <body class="bg-[#0c1222] text-slate-200" style="font-family: 'Inter', system-ui, sans-serif;">
     <script is:inline src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <slot />
   </body>

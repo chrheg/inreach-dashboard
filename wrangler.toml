@@ -1,8 +1,3 @@
 name = "inreach-dashboard"
-main = "dist/_worker.js"
-compatibility_date = "2026-03-21"
+compatibility_date = "2026-03-17"
 compatibility_flags = ["nodejs_compat"]
-
-[assets]
-directory = "dist"
-binding = "ASSETS"

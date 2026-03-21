@@ -1,7 +1,15 @@
 import type { APIRoute } from "astro";
-import xml2js from "xml2js";
+import { XMLParser } from "fast-xml-parser";
+
+export const prerender = false;
 
 const MOVING_THRESHOLD = 0.5; // km/h
+
+const parser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "@_",
+  isArray: (name) => name === "Placemark" || name === "Data",
+});
 
 export const GET: APIRoute = async ({ params, url }) => {
   const { shareId } = params;
@@ -21,18 +29,14 @@ export const GET: APIRoute = async ({ params, url }) => {
     }
 
     const kml = await response.text();
-    const parsed = await xml2js.parseStringPromise(kml, { explicitArray: false });
+    const parsed = parser.parse(kml);
 
     const folder = parsed?.kml?.Document?.Folder;
     if (!folder) {
       return json({ points: [], segments: [] });
     }
 
-    const placemarks = Array.isArray(folder.Placemark)
-      ? folder.Placemark
-      : folder.Placemark
-        ? [folder.Placemark]
-        : [];
+    const placemarks: any[] = folder.Placemark || [];
 
     const points: any[] = [];
 
@@ -46,13 +50,12 @@ export const GET: APIRoute = async ({ params, url }) => {
       const extData: Record<string, string> = {};
       const dataEntries = pm.ExtendedData?.Data;
       if (dataEntries) {
-        const entries = Array.isArray(dataEntries) ? dataEntries : [dataEntries];
-        for (const d of entries) {
-          extData[d.$.name] = d.value;
+        for (const d of dataEntries) {
+          extData[d["@_name"]] = String(d.value ?? "");
         }
       }
 
-      const coords = pm.Point.coordinates?.split(",").map(Number);
+      const coords = String(pm.Point.coordinates).split(",").map(Number);
       const velocity = parseFloat(extData["Velocity"]) || 0;
       const elevation = parseFloat(extData["Elevation"]) || (coords?.[2] ?? 0);
 
@@ -267,6 +270,7 @@ async function fetchLocation(lat: number, lng: number) {
     county: a.county || null,
     state: a.state || null,
     country: a.country || null,
+    countryCode: (a.country_code || "").toUpperCase(),
     short: [a.city || a.town || a.village || a.hamlet, a.state || a.county, a.country]
       .filter(Boolean)
       .join(", "),
